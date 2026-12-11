@@ -1,58 +1,9 @@
-# Scan and Plan — backend пользователей и образов
+# Scan and Plan для Android
 
-Эта ветка содержит стартовую структуру части @azwsdq. Это модули одного общего backend, а не отдельный сервер для каждого разработчика.
+Установите dist/Scan-and-Plan.apk на Android 10 или новее. Подключите телефон к Wi-Fi ноутбука. В корне проекта выполните `./scripts/start-backend.sh`. Укажите в приложении адрес вида `http://192.168.1.10:8000`, подставив IP ноутбука. Используйте доверенную локальную сеть: локальная сборка допускает HTTP. Зарегистрируйтесь с email и паролем длиной от 12 символов.
 
-```text
-backend/
-  app/
-    main.py                 # общее FastAPI-приложение
-    api/router.py           # общий router, /api/v1/health
-    core/config.py          # настройки из окружения
-    core/database.py        # общий Base и async session
-    modules/
-      users/                # регистрация, вход, сессии, текущий пользователь
-      outfits/              # образы, состав и проверка владельца
-  migrations/               # общая история Alembic
-  tests/
-  .env.example
-  pyproject.toml
-  uv.lock
-```
+В гардеробе добавьте фотографию из камеры или галереи, введите название и категорию. Для конструктора откройте «Мои образы», отметьте вещи и сохраните. Используемую вещь можно удалить после исключения из образов.
 
-## Запуск
+Android-клиент написан на Java и собирается без облачных сервисов. Для повторной сборки установите JDK и Android SDK Platform 35, Build Tools 35, задайте ANDROID_JAR и BUILD_TOOLS и выполните scripts/build-apk.sh. Локальный ключ обновлений хранится в .local/debug.jks.
 
-Требуется Python 3.12+, uv и отдельно запущенный PostgreSQL.
-
-```bash
-cd backend
-cp .env.example .env
-# Укажите подключение к своей PostgreSQL в .env
-uv sync
-uv run uvicorn app.main:app --reload
-```
-
-API: http://localhost:8000/docs. `/api/v1/health` проверяет только запуск приложения, а не БД.
-
-```bash
-uv run pytest
-uv run ruff check app tests
-uv run alembic upgrade head
-```
-
-## Что реализовать дальше
-
-- users: модели и схемы регистрации/входа, хеширование паролей, сессии, зависимость текущего пользователя.
-- outfits: модели outfits/outfit_items, схемы, сервис и CRUD API с проверкой владельца.
-- tests: доступ двух пользователей, валидация состава, транзакционность и операции с образами.
-
-В каждом модуле предусмотрены models.py, schemas.py, service.py и router.py; код авторизации будет в users/dependencies.py. Это пустые заготовки, не реализованные функции.
-
-БД следует уже выбранному контракту. Модель clothing_items реализует @mercurystars; не создавайте её дубль здесь. Согласуйте с ним общий Base, зависимости и порядок миграций. Модели при реализации нужно импортировать в migrations/env.py для autogenerate.
-
-```bash
-uv run alembic revision --autogenerate -m "описание"
-# Проверить сгенерированную миграцию перед применением
-uv run alembic upgrade head
-```
-
-Миграций бизнес-таблиц пока нет: подготовлена только конфигурация Alembic. Структура мобильного клиента, обработчика изображений и API вещей в эту ветку не входит.
+Backend требует Python 3.12+ и uv. По умолчанию использует SQLite в backend/scanplan.db. Для PostgreSQL можно задать DATABASE_URL=postgresql+asyncpg://user:password@localhost/scanplan. Обработанные PNG сохраняются в backend/storage. При первом запуске обработчика нужны веса u2netp в .local/models (rembg может скачать их). Сервер должен работать, пока используется приложение.

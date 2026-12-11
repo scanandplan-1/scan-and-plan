@@ -10,11 +10,11 @@ dependencies = [
     "asyncpg",
     "alembic",
     "python-multipart",
-    "aiosqlite",
-    "rembg[cpu]",
-    "pillow",
-    "pwdlib[argon2]",
-    "email-validator",
+    "aiosqlite>=0.22.1",
+    "rembg[cpu]>=2.0.92",
+    "pillow>=13.0.0",
+    "pwdlib[argon2]>=0.4.2",
+    "email-validator>=2.4.0",
 ]
 
 [dependency-groups]

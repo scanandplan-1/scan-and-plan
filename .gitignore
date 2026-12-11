@@ -224,3 +224,7 @@ __marimo__/
 
 # Local backend data
 backend/storage/
+
+.local/
+*.db
+dist/
