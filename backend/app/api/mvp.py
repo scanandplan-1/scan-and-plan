@@ -230,7 +230,7 @@ async def owned(db, t, id_, u):
 def model():
     from rembg import new_session
 
-    return new_session("u2netp")
+    return new_session("isnet-general-use")
 
 
 def cut(raw):
@@ -248,7 +248,19 @@ def cut(raw):
     except (UnidentifiedImageError, OSError):
         fail(422, "Фото не читается")
     out = io.BytesIO()
-    remove(im, session=model()).save(out, "PNG")
+    mask = remove(im, session=model(), only_mask=True).convert("L")
+    bounds = mask.point(lambda v: 255 if v >= 100 else 0).getbbox()
+    if not bounds:
+        fail(422, "Не удалось выделить вещь. Попробуйте другой снимок")
+    pad = max(3, round(max(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.035))
+    box = (
+        max(0, bounds[0] - pad),
+        max(0, bounds[1] - pad),
+        min(im.width, bounds[2] + pad),
+        min(im.height, bounds[3] + pad),
+    )
+    im.putalpha(mask)
+    im.crop(box).save(out, "PNG")
     return out.getvalue()
 
 
@@ -357,7 +369,23 @@ async def drop(id: str, u=Depends(uid), db=Depends(get_session)):
     return Response(status_code=204)
 
 
+from sqlalchemy import JSON
+
+layouts = Table(
+    "outfit_layouts",
+    meta,
+    Column("outfit_id", ForeignKey("outfits.id", ondelete="CASCADE"), primary_key=True),
+    Column("coordinates", JSON, nullable=False),
+)
+
+
+class Point(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
 class Look(BaseModel):
+    layout: dict[str, Point] | None = None
     name: str
     clothing_item_ids: list[str] = Field(min_length=1, max_length=50)
 
@@ -390,6 +418,16 @@ async def save(id_, c, u, db, new):
             for j, i in enumerate(ids)
         ],
     )
+    if c.layout is not None:
+        if set(c.layout) != set(ids):
+            fail(422, "Координаты должны соответствовать вещам")
+        await db.execute(delete(layouts).where(layouts.c.outfit_id == id_))
+        await db.execute(
+            insert(layouts).values(
+                outfit_id=id_,
+                coordinates={k: v.model_dump() for k, v in c.layout.items()},
+            )
+        )
     await db.commit()
     return await detail(id_, u, db)
 
@@ -413,7 +451,17 @@ async def detail(id: str, u=Depends(uid), db=Depends(get_session)):
         .where(links.c.outfit_id == id)
         .order_by(links.c.position)
     )
-    return dict(id=id, name=row.name, items=[card(r) for r in result.mappings()])
+    return dict(
+        id=id,
+        name=row.name,
+        layout=(
+            await db.scalar(
+                select(layouts.c.coordinates).where(layouts.c.outfit_id == id)
+            )
+        )
+        or {},
+        items=[card(r) for r in result.mappings()],
+    )
 
 
 @api.get("/outfits")
