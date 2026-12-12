@@ -24,6 +24,7 @@ public class Main extends Activity {
     final String[] labels={"Верх","Низ","Платья","Верхняя одежда","Обувь","Аксессуары"};
     ExecutorService worker=Executors.newSingleThreadExecutor();
     Uri photo,camera;
+    Bitmap selectedPhoto;
     ImageView preview;
     int filter=0, generation=0;
     @Override public void onCreate(Bundle b){
@@ -73,12 +74,40 @@ public class Main extends Activity {
     void picture(JSONObject r){ImageView v=new ImageView(this);v.setContentDescription(r.optString("name"));v.setBackgroundColor(Color.WHITE);page.addView(v,-1,dp(135));loadPicture(v,r);}
     void loadPicture(ImageView v,JSONObject r){int gen=generation;worker.execute(()->{if(gen!=generation)return;try{byte[] b=request("GET","/clothing-items/"+r.getString("id")+"/image",null,null,true,true);Bitmap bmp=BitmapFactory.decodeByteArray(b,0,b.length);runOnUiThread(()->{if(gen==generation)v.setImageBitmap(bmp);});}catch(Exception e){runOnUiThread(()->{if(gen==generation)status.setText("Не удалось загрузить фото");});}});}
     void confirm(String title,Runnable yes){new AlertDialog.Builder(this).setMessage(title).setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->yes.run()).show();}
-    void itemForm(JSONObject r){screen(r==null?"Новая вещь":"Карточка вещи");photo=null;EditText name=field("Название",r==null?"":r.optString("name"));Spinner cat=spinner(labels,r==null?0:Arrays.asList(cats).indexOf(r.optString("category")));
+    void itemForm(JSONObject r){screen(r==null?"Новая вещь":"Карточка вещи");photo=null;selectedPhoto=null;EditText name=field("Название",r==null?"":r.optString("name"));Spinner cat=spinner(labels,r==null?0:Arrays.asList(cats).indexOf(r.optString("category")));
         if(r==null){preview=new ImageView(this);page.addView(preview,-1,dp(150));btn("Выбрать из галереи",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");startActivityForResult(i,1);});btn("Снять фото",()->{try{ContentValues values=new ContentValues();values.put(MediaStore.Images.Media.DISPLAY_NAME,"ScanPlan-"+System.currentTimeMillis()+".jpg");values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");camera=getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);Intent i=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);i.putExtra(MediaStore.EXTRA_OUTPUT,camera);i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,2);}catch(Exception e){status.setText("Камера недоступна");}});}else picture(r);
         btn("Сохранить",()->{String n=name.getText().toString().trim(),c=cats[cat.getSelectedItemPosition()];job(()->{if(n.isEmpty())throw new IOException("Введите название");if(r==null)upload(n,c);else json("PATCH","/clothing-items/"+r.getString("id"),obj("name",n,"category",c),true);runOnUiThread(this::wardrobe);});});
         if(r!=null)btn("Удалить вещь",()->confirm("Удалить вещь?",()->job(()->{json("DELETE","/clothing-items/"+r.getString("id"),null,true);runOnUiThread(this::wardrobe);})));btn("Назад",this::wardrobe);}
-    protected void onActivityResult(int req,int res,Intent data){super.onActivityResult(req,res,data);if(res!=RESULT_OK)return;if(preview==null)itemForm(null);photo=req==2?camera:data.getData();try{preview.setImageBitmap(getContentResolver().loadThumbnail(photo,new android.util.Size(320,320),null));}catch(Exception e){status.setText("Фото выбрано");}}
-    void upload(String name,String cat)throws Exception{if(photo==null)throw new IOException("Выберите фотографию");byte[] img=read(getContentResolver().openInputStream(photo),10485760);String b="Scan"+UUID.randomUUID();ByteArrayOutputStream out=new ByteArrayOutputStream();String head="--"+b+"\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n"+name+"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+cat+"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"item.jpg\"\r\nContent-Type: application/octet-stream\r\n\r\n";out.write(head.getBytes("UTF-8"));out.write(img);out.write(("\r\n--"+b+"--\r\n").getBytes("UTF-8"));request("POST","/clothing-items","multipart/form-data; boundary="+b,out.toByteArray(),true,true);}
+    protected void onActivityResult(int req,int res,Intent data){
+        super.onActivityResult(req,res,data);
+        if(res!=RESULT_OK || (req!=1 && req!=2)) return;
+        if(preview==null)itemForm(null);
+        Uri source=req==2?camera:(data==null?null:data.getData());
+        if(source==null)return;
+        try {
+            Bitmap bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),source),(decoder,info,src)->{
+                android.util.Size size=info.getSize();
+                float scale=Math.min(1f,1600f/Math.max(size.getWidth(),size.getHeight()));
+                decoder.setTargetSize(Math.max(1,Math.round(size.getWidth()*scale)),Math.max(1,Math.round(size.getHeight()*scale)));
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+            CropView crop=new CropView(this,bitmap);
+            new AlertDialog.Builder(this).setTitle("Обведите вещь пальцем").setView(crop)
+                .setNegativeButton("Отмена",null)
+                .setNeutralButton("Всё фото",(d,w)->selectPhoto(bitmap))
+                .setPositiveButton("Применить",(d,w)->selectPhoto(crop.result())).show();
+        } catch(Exception e){status.setText("Фото не читается");}
+    }
+    void selectPhoto(Bitmap bitmap){
+        selectedPhoto=bitmap;
+        preview.setImageBitmap(bitmap);
+    }
+    void upload(String name,String cat)throws Exception{
+        if(selectedPhoto==null)throw new IOException("Выберите фотографию");
+        ByteArrayOutputStream jpeg=new ByteArrayOutputStream();
+        selectedPhoto.compress(Bitmap.CompressFormat.JPEG,94,jpeg);
+        byte[] img=jpeg.toByteArray();
+        String b="Scan"+UUID.randomUUID();ByteArrayOutputStream out=new ByteArrayOutputStream();String head="--"+b+"\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n"+name+"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+cat+"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"item.jpg\"\r\nContent-Type: application/octet-stream\r\n\r\n";out.write(head.getBytes("UTF-8"));out.write(img);out.write(("\r\n--"+b+"--\r\n").getBytes("UTF-8"));request("POST","/clothing-items","multipart/form-data; boundary="+b,out.toByteArray(),true,true);}
     void looks(){screen("Мои образы");nav();btn("Собрать образ",()->lookForm(null));job(()->{JSONArray rows=json("GET","/outfits",null,true).getJSONArray("items");runOnUiThread(()->{if(rows.length()==0)text("Сохранённых образов пока нет");for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);btn(r.optString("name"),()->showLook(r));}});});}
     void showLook(JSONObject r){screen(r.optString("name"));Board board=new Board(this,r,false);page.addView(board,-1,dp(380));JSONArray list=r.optJSONArray("items");for(int i=0;i<list.length();i++)board.addItem(list.optJSONObject(i));btn("Изменить",()->lookForm(r));btn("Удалить образ",()->confirm("Удалить образ?",()->job(()->{json("DELETE","/outfits/"+r.getString("id"),null,true);runOnUiThread(this::looks);})));btn("Назад",this::looks);}
     void lookForm(JSONObject r){screen("Конструктор");EditText name=field("Название образа",r==null?"":r.optString("name"));LinkedHashSet<String> chosen=new LinkedHashSet<>();if(r!=null){JSONArray a=r.optJSONArray("items");for(int i=0;i<a.length();i++)chosen.add(a.optJSONObject(i).optString("id"));}Board board=new Board(this,r,true);page.addView(board,-1,dp(380));text("Выберите вещи и перетащите их на холсте");if(r!=null){JSONArray list=r.optJSONArray("items");for(int j=0;j<list.length();j++)board.addItem(list.optJSONObject(j));}job(()->{JSONArray rows=json("GET","/clothing-items",null,true).getJSONArray("items");runOnUiThread(()->{for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);String id=row.optString("id");picture(row);CheckBox cb=new CheckBox(this);cb.setText(row.optString("name"));cb.setChecked(chosen.contains(id));page.addView(cb);cb.setOnCheckedChangeListener((v,on)->{if(on){chosen.add(id);board.addItem(row);}else{chosen.remove(id);board.removeItem(id);}});}btn("Сохранить образ",()->{String n=name.getText().toString().trim();job(()->{if(n.isEmpty()||chosen.isEmpty())throw new IOException("Введите название и выберите вещи");JSONObject saved=json(r==null?"POST":"PATCH",r==null?"/outfits":"/outfits/"+r.getString("id"),obj("name",n,"clothing_item_ids",new JSONArray(chosen),"layout",board.snapshot()),true);runOnUiThread(()->showLook(saved));});});btn("Назад",this::looks);});});}

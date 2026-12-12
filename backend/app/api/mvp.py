@@ -249,9 +249,13 @@ def cut(raw):
         fail(422, "Фото не читается")
     out = io.BytesIO()
     mask = remove(im, session=model(), only_mask=True).convert("L")
-    bounds = mask.point(lambda v: 255 if v >= 100 else 0).getbbox()
-    if not bounds:
-        fail(422, "Не удалось выделить вещь. Попробуйте другой снимок")
+    histogram = mask.histogram()
+    pixels = im.width * im.height
+    if sum(histogram[210:]) < pixels * 0.008 or sum(histogram[:51]) < pixels * 0.005:
+        fail(422, "Не удалось выделить вещь. Выделите её на фото или выберите другой снимок")
+    # Keep only a narrow antialiasing band along the silhouette.
+    mask = mask.point(lambda value: max(0, min(255, (value - 140) * 12)))
+    bounds = mask.getbbox()
     pad = max(3, round(max(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.035))
     box = (
         max(0, bounds[0] - pad),
