@@ -28,7 +28,7 @@ public class Main extends Activity {
     int filter=0, generation=0;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);prefs=getSharedPreferences("account",0);
-        server=prefs.getString("server","");refresh=prefs.getString("refresh","");
+        server="https://ubuntu.tailb1c6fc.ts.net";refresh=prefs.getString("refresh","");
         if(b!=null && b.getString("camera")!=null)camera=Uri.parse(b.getString("camera"));
         if(refresh.isEmpty())login();else wardrobe();
     }
@@ -64,8 +64,8 @@ public class Main extends Activity {
     JSONObject json(String method,String path,JSONObject data,boolean auth)throws Exception{byte[] b=request(method,path,"application/json",data==null?null:data.toString().getBytes("UTF-8"),auth,true);return b.length==0?new JSONObject():new JSONObject(new String(b,"UTF-8"));}
     void tokens(JSONObject j)throws Exception{access=j.getString("access_token");refresh=j.getString("refresh_token");prefs.edit().putString("refresh",refresh).apply();}
     void clear(){access="";refresh="";prefs.edit().remove("refresh").apply();}
-    void login(){screen("Scan and Plan");text("Ваш виртуальный гардероб");EditText host=field("Адрес сервера на ноутбуке",server),email=field("Email",""),pw=field("Пароль (от 12 символов)","");pw.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        for(boolean reg:new boolean[]{false,true})btn(reg?"Создать аккаунт":"Войти",()->{String h=host.getText().toString().trim().replaceAll("/+$",""),e=email.getText().toString().trim(),p=pw.getText().toString();job(()->{URL url=new URL(h);if(!Arrays.asList("http","https").contains(url.getProtocol()))throw new IOException("Укажите http:// или https://");server=h;prefs.edit().putString("server",server).apply();JSONObject data=obj("email",e,"password",p);if(reg)json("POST","/auth/register",data,false);tokens(json("POST","/auth/login",data,false));runOnUiThread(this::wardrobe);});});
+    void login(){screen("Scan and Plan");text("Ваш виртуальный гардероб");EditText email=field("Email",""),pw=field("Пароль (от 12 символов)","");pw.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        for(boolean reg:new boolean[]{false,true})btn(reg?"Создать аккаунт":"Войти",()->{String e=email.getText().toString().trim(),p=pw.getText().toString();job(()->{JSONObject data=obj("email",e,"password",p);if(reg)json("POST","/auth/register",data,false);tokens(json("POST","/auth/login",data,false));runOnUiThread(this::wardrobe);});});
     }
     void nav(){btn("Гардероб",this::wardrobe);btn("Мои образы",this::looks);btn("Выйти",()->job(()->{json("POST","/auth/logout",obj("refresh_token",refresh),false);clear();runOnUiThread(this::login);}));}
     void wardrobe(){screen("Мой гардероб");nav();btn("Добавить вещь",()->itemForm(null));String[] options=new String[7];options[0]="Все категории";System.arraycopy(labels,0,options,1,6);Spinner s=spinner(options,filter);btn("Применить фильтр",()->{filter=s.getSelectedItemPosition();wardrobe();});
