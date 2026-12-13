@@ -9,10 +9,7 @@ dependencies = [
     "sqlalchemy[asyncio]",
     "asyncpg",
     "alembic",
-    "python-multipart",
     "aiosqlite",
-    "rembg[cpu]",
-    "pillow",
     "pwdlib[argon2]",
     "email-validator",
 ]
