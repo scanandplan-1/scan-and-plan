@@ -6,6 +6,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    JSON,
 )
 from app.modules.users.models import meta, owner, pk
 
@@ -37,4 +38,11 @@ links = Table(
     ),
     Column("position", Integer, nullable=False),
     UniqueConstraint("outfit_id", "position"),
+)
+
+layouts = Table(
+    "outfit_layouts",
+    meta,
+    Column("outfit_id", ForeignKey("outfits.id", ondelete="CASCADE"), primary_key=True),
+    Column("coordinates", JSON, nullable=False),
 )

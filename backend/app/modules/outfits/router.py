@@ -5,7 +5,7 @@ from app.modules.users.dependencies import uid
 from app.modules.users.models import ident
 from app.modules.users.service import fail
 from .schemas import Look
-from .models import items, links, outfits
+from .models import items, links, outfits, layouts
 
 api = APIRouter()
 
@@ -63,6 +63,16 @@ async def save(id_, c, u, db, new):
             for j, i in enumerate(ids)
         ],
     )
+    if c.layout is not None:
+        if set(c.layout) != set(ids):
+            fail(422, "Координаты должны соответствовать вещам")
+        await db.execute(delete(layouts).where(layouts.c.outfit_id == id_))
+        await db.execute(
+            insert(layouts).values(
+                outfit_id=id_,
+                coordinates={k: v.model_dump() for k, v in c.layout.items()},
+            )
+        )
     await db.commit()
     return await detail(id_, u, db)
 
@@ -86,7 +96,17 @@ async def detail(id: str, u=Depends(uid), db=Depends(get_session)):
         .where(links.c.outfit_id == id)
         .order_by(links.c.position)
     )
-    return dict(id=id, name=row.name, items=[card(r) for r in result.mappings()])
+    return dict(
+        id=id,
+        name=row.name,
+        layout=(
+            await db.scalar(
+                select(layouts.c.coordinates).where(layouts.c.outfit_id == id)
+            )
+        )
+        or {},
+        items=[card(r) for r in result.mappings()],
+    )
 
 
 @api.get("/outfits")
