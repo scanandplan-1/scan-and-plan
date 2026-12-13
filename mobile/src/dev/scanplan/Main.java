@@ -29,7 +29,7 @@ public class Main extends Activity {
     int filter=0, generation=0;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);prefs=getSharedPreferences("account",0);
-        server="https://omarchy-2.tailb1c6fc.ts.net";refresh=prefs.getString("refresh","");
+        server="https://ubuntu.tailb1c6fc.ts.net";refresh=prefs.getString("refresh","");
         if(b!=null && b.getString("camera")!=null)camera=Uri.parse(b.getString("camera"));
         if(refresh.isEmpty())login();else wardrobe();
     }
