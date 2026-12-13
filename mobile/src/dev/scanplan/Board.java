@@ -52,6 +52,16 @@ final class Board extends FrameLayout {
         v.setX(p[0]*Math.max(0,getWidth()-v.getWidth()));
         v.setY(p[1]*Math.max(0,getHeight()-v.getHeight()));
     }
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+        int width=MeasureSpec.getSize(widthSpec);
+        int height=Math.round(width*380f/350f);
+        for(int i=0;i<getChildCount();i++){
+            LayoutParams params=(LayoutParams)getChildAt(i).getLayoutParams();
+            params.width=Math.round(width*112f/350f);
+            params.height=Math.round(height*140f/380f);
+        }
+        super.onMeasure(widthSpec,MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
+    }
     protected void onLayout(boolean changed,int l,int t,int r,int b){
         super.onLayout(changed,l,t,r,b);
         for(int i=0;i<getChildCount();i++){android.view.View v=getChildAt(i);place(v,points.get(v.getTag()));}

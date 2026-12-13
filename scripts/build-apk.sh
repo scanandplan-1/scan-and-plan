@@ -8,7 +8,7 @@ mkdir -p "$tmp/classes" "$tmp/dex" dist
 javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$tmp/classes" mobile/src/dev/scanplan/*.java
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .
 "$BUILD_TOOLS/d8" --min-api 29 --lib "$ANDROID_JAR" --output "$tmp/dex" "$tmp/classes.jar"
-"$BUILD_TOOLS/aapt" package -f -M mobile/AndroidManifest.xml -I "$ANDROID_JAR" -F "$tmp/raw.apk"
+"$BUILD_TOOLS/aapt" package -f -A mobile/assets -M mobile/AndroidManifest.xml -I "$ANDROID_JAR" -F "$tmp/raw.apk"
 (cd "$tmp/dex" && zip -q "$tmp/raw.apk" classes.dex)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$tmp/raw.apk" "$tmp/aligned.apk"
 mkdir -p .local
