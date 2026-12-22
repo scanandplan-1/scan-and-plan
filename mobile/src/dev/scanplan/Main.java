@@ -36,7 +36,7 @@ public class Main extends Activity {
         if(backAction!=null){backAction.run();return;}
         if(refresh.isEmpty() || currentTitle.equals("Мои образы")){super.onBackPressed();return;}
         if(currentTitle.equals("Настройки"))profile();
-        else if(currentTitle.equals("Сохранённый образ"))looks();
+        else if(currentTitle.equals("Новый образ") || currentTitle.equals("Изменить образ") || currentTitle.equals("Сохранённый образ"))looks();
         else looks();
     }
     boolean dark;
@@ -259,6 +259,7 @@ public class Main extends Activity {
         screen("Мои образы");
         tabs("looks");
         if(savedName!=null){text("Образ сохранён").setTypeface(mono);text(savedName).setTextSize(24);}
+        btn("Собрать образ",()->{picks.clear();lookForm(null);});
         final int requestGeneration=generation;
         job(()->{
             JSONArray rows=json("GET","/outfits",null,true).getJSONArray("items");
@@ -323,5 +324,88 @@ public class Main extends Activity {
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         input.requestFocus();dialog.show();
     }
-    void showLook(JSONObject r){screen("Сохранённый образ");text(r.optString("name")).setTextSize(26);backAction=this::looks;Board board=new Board(this,r,false);page.addView(board,-1,dp(380));JSONArray list=r.optJSONArray("items");for(int i=0;i<list.length();i++)board.addItem(list.optJSONObject(i));text("СОСТАВ ОБРАЗА").setTypeface(mono);for(int i=0;i<list.length();i++)text(list.optJSONObject(i).optString("name"));btn("Изменить название",()->renameOutfit(r));btn("Удалить образ",()->confirm("Удалить образ?",()->job(()->{json("DELETE","/outfits/"+r.getString("id"),null,true);runOnUiThread(this::looks);})));btn("Назад",this::looks);}
+    void showLook(JSONObject r){screen("Сохранённый образ");text(r.optString("name")).setTextSize(26);backAction=this::looks;Board board=new Board(this,r,false);page.addView(board,-1,dp(380));JSONArray list=r.optJSONArray("items");for(int i=0;i<list.length();i++)board.addItem(list.optJSONObject(i));text("СОСТАВ ОБРАЗА").setTypeface(mono);for(int i=0;i<list.length();i++)text(list.optJSONObject(i).optString("name"));btn("Изменить название",()->renameOutfit(r));btn("Изменить состав",()->lookForm(r));btn("Удалить образ",()->confirm("Удалить образ?",()->job(()->{json("DELETE","/outfits/"+r.getString("id"),null,true);runOnUiThread(this::looks);})));btn("Назад",this::looks);}
+    void lookForm(JSONObject existing){
+        screen(existing==null?"Новый образ":"Изменить образ");
+        EditText name=field("Название образа",existing==null?"":existing.optString("name"));
+        Board board=new Board(this,existing,true);
+        page.addView(board,-1,dp(380));
+        text("СОСТАВ ОБРАЗА").setTypeface(mono);
+        TextView composition=text("");
+        LinkedHashMap<String,JSONObject> chosen=new LinkedHashMap<>();
+        Runnable summarize=()->{
+            ArrayList<String> names=new ArrayList<>();
+            for(JSONObject item:chosen.values())names.add(item.optString("name"));
+            composition.setText(names.isEmpty()?"Выберите вещи из гардероба":String.join(" · ",names));
+        };
+        if(existing!=null){
+            JSONArray items=existing.optJSONArray("items");
+            for(int i=0;i<items.length();i++){
+                JSONObject item=items.optJSONObject(i);
+                chosen.put(item.optString("id"),item);board.addItem(item);
+            }
+        }
+        summarize.run();
+        int gen=generation;
+        backAction=()->new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setMessage("Выйти из редактора без сохранения?")
+            .setNegativeButton("Продолжить редактирование",null)
+            .setPositiveButton("Выйти",(d,w)->looks()).show();
+        job(()->{
+            JSONArray wardrobeItems=json("GET","/clothing-items",null,true).getJSONArray("items");
+            runOnUiThread(()->{
+                if(gen!=generation)return;
+                if(existing==null)for(int i=0;i<wardrobeItems.length();i++){
+                    JSONObject item=wardrobeItems.optJSONObject(i);String id=item.optString("id");
+                    if(picks.contains(id)){chosen.put(id,item);board.addItem(item);}
+                }
+                summarize.run();
+                btn("Изменить состав",()->chooseItems(wardrobeItems,chosen,board,summarize));
+                btn("Сохранить образ",()->{
+                    String title=name.getText().toString().trim();
+                    if(title.isEmpty()){name.setError("Введите название");return;}
+                    if(chosen.isEmpty()){status.setText("Выберите хотя бы одну вещь");return;}
+                    try{
+                        JSONObject data=obj("name",title,"clothing_item_ids",new JSONArray(chosen.keySet()),"layout",board.snapshot());
+                        job(()->{
+                            json(existing==null?"POST":"PATCH",existing==null?"/outfits":"/outfits/"+existing.getString("id"),data,true);
+                            runOnUiThread(()->{picks.clear();looks(title);});
+                        });
+                    }catch(JSONException error){status.setText(error.getMessage());}
+                });
+            });
+        });
+    }
+    void chooseItems(JSONArray items,LinkedHashMap<String,JSONObject> chosen,Board board,Runnable summarize){
+        Dialog dialog=new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(20),dp(20),dp(20));
+        box.setBackgroundColor(surface);scroll.setBackgroundColor(surface);scroll.addView(box);
+        TextView title=new TextView(this);title.setTypeface(sans);title.setTextColor(ink);title.setTextSize(24);
+        title.setText(items.length()==0?"Гардероб пока пуст":"Выберите вещи");box.addView(title);
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);String id=item.optString("id");
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);box.addView(row);
+            ImageView image=new ImageView(this);row.addView(image,dp(64),dp(76));loadPicture(image,item);
+            Button button=new Button(this);row.addView(button,new LinearLayout.LayoutParams(0,dp(50),1));
+            Runnable style=()->{
+                boolean picked=chosen.containsKey(id);
+                buttonStyle(button,picked?orange:paper,picked?Color.BLACK:ink);
+                button.setText((picked?"✓  ":"")+item.optString("name"));button.setSelected(picked);
+            };
+            style.run();
+            button.setOnClickListener(v->{
+                if(chosen.remove(id)!=null)board.removeItem(id);
+                else{chosen.put(id,item);board.addItem(item);}
+                style.run();summarize.run();
+            });
+        }
+        Button done=new Button(this);buttonStyle(done,ink,paper);done.setText("Готово");
+        box.addView(done);done.setOnClickListener(v->dialog.dismiss());
+        dialog.setContentView(scroll);
+        Window window=dialog.getWindow();window.setBackgroundDrawableResource(android.R.color.transparent);
+        window.setGravity(Gravity.RIGHT);window.setWindowAnimations(0);
+        window.setLayout(Math.round(stage.getWidth()*310f/390),-1);
+        dialog.show();scroll.setTranslationX(stage.getWidth());scroll.animate().translationX(0).setDuration(240).setInterpolator(easeOut).start();
+    }
 }
