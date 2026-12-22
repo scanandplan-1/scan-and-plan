@@ -25,6 +25,7 @@ public class Main extends Activity {
     ExecutorService worker=Executors.newSingleThreadExecutor();
     Uri photo,camera;
     Bitmap selectedPhoto;
+    ImageView preview;
     int filter=0, generation=0;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);sans=Typeface.create(Typeface.createFromAsset(getAssets(),"fonts/Manrope.ttf"),500,false);mono=Typeface.createFromAsset(getAssets(),"fonts/PlexMono.ttf");prefs=getSharedPreferences("account",0);
@@ -175,6 +176,15 @@ public class Main extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(parent==header?-2:0,dp(42),parent==header?0:1);lp.setMargins(dp(2),dp(3),dp(2),dp(3));parent.addView(b,lp);b.setOnClickListener(v->action.run());return b;
     }
     Button btn(String label,Runnable action){Button b=new Button(this);b.setBackgroundTintList(null);b.setStateListAnimator(null);b.setTypeface(sans);b.setAllCaps(false);b.setText(label);b.setTextColor(0xff171713);b.setBackground(pill(orange,28));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(54));lp.topMargin=dp(8);page.addView(b,lp);b.setOnClickListener(v->action.run());return b;}
+    Button categoryField(int initial){
+        Button button=new Button(this);
+        buttonStyle(button,surface,ink);int index=Math.max(0,initial);
+        button.setTag(index);button.setText("Категория · "+labels[index]);page.addView(button,-1,dp(50));
+        button.setOnClickListener(v->panel("Категория вещи",true,null,labels,(Integer)button.getTag(),selected->{
+            button.setTag(selected);button.setText("Категория · "+labels[selected]);
+        }));
+        return button;
+    }
     interface Job{void run()throws Exception;}
     void job(Job j){int gen=generation;status.setText("Загрузка…");page.setEnabled(false);for(int i=0;i<page.getChildCount();i++)page.getChildAt(i).setEnabled(false);
         worker.execute(()->{try{j.run();}catch(Exception e){runOnUiThread(()->{if(gen==generation)status.setText(e.getMessage());});}finally{runOnUiThread(()->{if(gen==generation){page.setEnabled(true);for(int i=0;i<page.getChildCount();i++)page.getChildAt(i).setEnabled(true);if("Загрузка…".contentEquals(status.getText()))status.setText("");}});}});
@@ -344,11 +354,64 @@ public class Main extends Activity {
     protected void onActivityResult(int req,int res,Intent data){
         super.onActivityResult(req,res,data);
         if(res!=RESULT_OK || (req!=1 && req!=2)) return;
+
         Uri source=req==2?camera:(data==null?null:data.getData());
         if(source==null)return;
-        photo=source;
-        status.setText("Фото выбрано");
+        try {
+            Bitmap bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),source),(decoder,info,src)->{
+                android.util.Size size=info.getSize();
+                float scale=Math.min(1f,1600f/Math.max(size.getWidth(),size.getHeight()));
+                decoder.setTargetSize(Math.max(1,Math.round(size.getWidth()*scale)),Math.max(1,Math.round(size.getHeight()*scale)));
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+            CropView crop=new CropView(this,bitmap);
+            new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Обведите вещь пальцем").setView(crop)
+                .setNegativeButton("Отмена",null)
+                .setNeutralButton("Всё фото",(d,w)->selectPhoto(bitmap))
+                .setPositiveButton("Применить",(d,w)->selectPhoto(crop.result())).show();
+        } catch(Exception e){status.setText("Фото не читается");}
     }
+    void selectPhoto(Bitmap bitmap){
+        reviewPhoto(bitmap,"",0);
+    }
+    void reviewPhoto(Bitmap bitmap,String initial,int selected){
+        screen("Проверьте вещь");selectedPhoto=bitmap;
+        preview=new ImageView(this);preview.setImageBitmap(bitmap);page.addView(preview,-1,dp(270));
+        EditText name=field("Название вещи",initial);Button category=categoryField(selected);
+        btn("Добавить в гардероб",()->{
+            String value=name.getText().toString().trim();int index=(Integer)category.getTag();
+            if(value.isEmpty()){name.setError("Введите название");return;}
+            processPhoto(bitmap,value,index);
+        });
+        btn("Переснять",this::takePhoto);
+    }
+    void processPhoto(Bitmap bitmap,String name,int index){
+        screen("Обрабатываем фото");int gen=generation;
+        ProgressBar progress=new ProgressBar(this);page.addView(progress,-1,dp(90));
+        text("Убираем фон и готовим вещь");
+        backAction=this::wardrobe;
+        btn("Вернуться в гардероб",this::wardrobe);
+        worker.execute(()->{
+            try{
+                JSONObject item=upload(bitmap,name,cats[index]);
+                runOnUiThread(()->{
+                    if(gen!=generation){if(currentTitle.equals("Гардероб"))wardrobe();return;}
+                    dissolveNext=true;screen("Вещь добавлена");text("+1").setTextSize(72);picture(item);
+                    text(name+" уже в гардеробе").setTextSize(24);text("Теперь её можно выбрать для образа.");
+                    btn("Открыть гардероб",this::wardrobe);
+                });
+            }catch(Exception error){runOnUiThread(()->{
+                if(gen!=generation)return;
+                reviewPhoto(bitmap,name,index);status.setText(error.getMessage());
+            });}
+        });
+    }
+    JSONObject upload(Bitmap bitmap,String name,String cat)throws Exception{
+
+        ByteArrayOutputStream jpeg=new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.JPEG,94,jpeg);
+        byte[] img=jpeg.toByteArray();
+        String b="Scan"+UUID.randomUUID();ByteArrayOutputStream out=new ByteArrayOutputStream();String head="--"+b+"\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n"+name+"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+cat+"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"item.jpg\"\r\nContent-Type: application/octet-stream\r\n\r\n";out.write(head.getBytes("UTF-8"));out.write(img);out.write(("\r\n--"+b+"--\r\n").getBytes("UTF-8"));return new JSONObject(new String(request("POST","/clothing-items","multipart/form-data; boundary="+b,out.toByteArray(),true,true),"UTF-8"));}
     void looks(){looks(null);}
     void looks(String savedName){
         screen("Мои образы");
