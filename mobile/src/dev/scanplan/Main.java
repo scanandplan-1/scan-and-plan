@@ -24,6 +24,7 @@ public class Main extends Activity {
     final String[] labels={"Верх","Низ","Платья","Верхняя одежда","Обувь","Аксессуары"};
     ExecutorService worker=Executors.newSingleThreadExecutor();
     Uri photo,camera;
+    Bitmap selectedPhoto;
     int filter=0, generation=0;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);sans=Typeface.create(Typeface.createFromAsset(getAssets(),"fonts/Manrope.ttf"),500,false);mono=Typeface.createFromAsset(getAssets(),"fonts/PlexMono.ttf");prefs=getSharedPreferences("account",0);
@@ -211,7 +212,7 @@ public class Main extends Activity {
     void profile(){
         screen("Профиль");tabs("profile");TextView mark=text("М");mark.setTextSize(70);text("Мой гардероб").setTextSize(26);text("SCAN & PLAN / ЛИЧНАЯ КОЛЛЕКЦИЯ").setTypeface(mono);
         profileLink("Настройки",this::settings);
-        profileLink("Мои образы",this::looks);
+        profileLink("Мои образы",this::looks);profileLink("Добавить вещь",()->itemForm(null));
         btn("Выйти",()->job(()->{json("POST","/auth/logout",obj("refresh_token",refresh),false);clear();picks.clear();runOnUiThread(this::login);}));
     }
     void settings(){screen("Настройки");text("ОФОРМЛЕНИЕ").setTypeface(mono);btn("Светлая / CMF",()->theme(false));btn("Тёмная / Nothing",()->theme(true));}
@@ -261,7 +262,7 @@ public class Main extends Activity {
         screen("Гардероб");tabs("ward");
         LinearLayout summary=new LinearLayout(this);summary.setGravity(Gravity.CENTER_VERTICAL);summary.setBackground(pill(surface,18));page.addView(summary);
         TextView count=new TextView(this);count.setTextColor(ink);count.setTextSize(38);count.setPadding(dp(12),0,0,0);summary.setMinimumHeight(dp(76));summary.addView(count);
-        TextView caption=new TextView(this);caption.setText("Вещи в гардеробе");caption.setTextColor(ink);caption.setGravity(Gravity.CENTER);summary.addView(caption,new LinearLayout.LayoutParams(0,-2,2));
+        TextView caption=new TextView(this);caption.setText("Вещи в гардеробе");caption.setTextColor(ink);caption.setGravity(Gravity.CENTER);summary.addView(caption,new LinearLayout.LayoutParams(0,-2,2));Button scan=chip(summary,"Скан",false,()->itemForm(null));scan.setBackground(pill(orange,24));scan.setTextColor(Color.BLACK);
         LinearLayout filters=new LinearLayout(this);page.addView(filters);
         String[] options={"Все","Верх","Низ"};
         for(int i=0;i<3;i++){final int index=i;chip(filters,options[i],filter==i,()->{filter=index;wardrobe();});}
@@ -301,6 +302,52 @@ public class Main extends Activity {
             itemDetail(item);
         });
         btn("Вернуться в гардероб",this::wardrobe);
+    }
+    void gallery(){
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType("image/*");startActivityForResult(intent,1);
+    }
+    void takePhoto(){
+        try{
+            ContentValues values=new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME,"ScanPlan-"+System.currentTimeMillis()+".jpg");
+            values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");
+            camera=getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+            Intent intent=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT,camera);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent,2);
+        }catch(Exception e){
+            screen("Нет доступа к камере");text("!").setTextSize(84);
+            text("Проверьте доступ к камере или выберите готовую фотографию.");
+            btn("Повторить",this::takePhoto);btn("Выбрать из галереи",this::gallery);
+            btn("Вернуться в гардероб",this::wardrobe);
+        }
+    }
+    void itemForm(JSONObject item){
+        if(item==null){
+            screen("Сканирование");selectedPhoto=null;
+            text("Поместите вещь в кадр").setTextSize(24);
+            ImageView example=new ImageView(this);
+            try(InputStream asset=getAssets().open("scan-example.webp")){
+                example.setImageBitmap(BitmapFactory.decodeStream(asset));
+            }catch(IOException error){status.setText("Пример фото недоступен");}
+            example.setContentDescription("Пример фотографии для сканирования");
+            example.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            example.setBackground(pill(surface,20));example.setClipToOutline(true);
+            page.addView(example,-1,dp(360));
+            text("Сфотографируйте свою вещь или выберите снимок из галереи.");
+            btn("Снять вещь",this::takePhoto);btn("Выбрать из галереи",this::gallery);
+            return;
+        }
+    }
+    protected void onActivityResult(int req,int res,Intent data){
+        super.onActivityResult(req,res,data);
+        if(res!=RESULT_OK || (req!=1 && req!=2)) return;
+        Uri source=req==2?camera:(data==null?null:data.getData());
+        if(source==null)return;
+        photo=source;
+        status.setText("Фото выбрано");
     }
     void looks(){looks(null);}
     void looks(String savedName){
