@@ -266,7 +266,10 @@ public class Main extends Activity {
                 if(requestGeneration!=generation)return;
                 if(rows.length()==0){text("Пока ни одного образа").setTextSize(24);text("Выберите вещи и сохраните первое сочетание.");}
                 if(rows.length()>0){
-                    LinearLayout cards=new LinearLayout(this);cards.setOrientation(1);page.addView(cards);
+                    HorizontalScrollView carousel=new HorizontalScrollView(this);
+                    carousel.setHorizontalScrollBarEnabled(false);
+                    LinearLayout cards=new LinearLayout(this);
+                    carousel.addView(cards);page.addView(carousel);
                     for(int i=0;i<rows.length();i++)outfitCard(cards,rows.optJSONObject(i));
                 }
             });
@@ -277,19 +280,20 @@ public class Main extends Activity {
         card.setOrientation(1);
         card.setBackground(pill(surface,18));
         card.setClipToOutline(true);
-        LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-1,-2);bounds.topMargin=dp(12);
+        int width=getResources().getDisplayMetrics().widthPixels-dp(68);
+        LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(width,-2);bounds.rightMargin=dp(12);
+        bounds.topMargin=dp(12);
         cards.addView(card,bounds);
+        Board preview=new Board(this,outfit,false);
+        card.addView(preview,-1,dp(380));
+        JSONArray items=outfit.optJSONArray("items");
+        for(int i=0;i<items.length();i++)preview.addItem(items.optJSONObject(i));
         TextView label=new TextView(this);
         label.setText(outfit.optString("name"));
         label.setTextSize(20);
         label.setTextColor(ink);
-        label.setPadding(dp(16),dp(16),dp(16),dp(8));
+        label.setPadding(dp(16),dp(12),dp(16),dp(12));
         card.addView(label);
-        JSONArray items=outfit.optJSONArray("items");
-        TextView count=new TextView(this);
-        count.setTypeface(mono);count.setTextColor(ink);count.setPadding(dp(16),0,dp(16),dp(16));
-        count.setText((items==null?0:items.length())+" вещей");
-        card.addView(count);
         card.setOnClickListener(v->showLook(outfit));
     }
     void renameOutfit(JSONObject outfit){
@@ -319,5 +323,5 @@ public class Main extends Activity {
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         input.requestFocus();dialog.show();
     }
-    void showLook(JSONObject r){screen("Сохранённый образ");text(r.optString("name")).setTextSize(26);backAction=this::looks;text("СОСТАВ ОБРАЗА").setTypeface(mono);JSONArray list=r.optJSONArray("items");for(int i=0;i<list.length();i++)text(list.optJSONObject(i).optString("name"));btn("Изменить название",()->renameOutfit(r));btn("Удалить образ",()->confirm("Удалить образ?",()->job(()->{json("DELETE","/outfits/"+r.getString("id"),null,true);runOnUiThread(this::looks);})));btn("Назад",this::looks);}
+    void showLook(JSONObject r){screen("Сохранённый образ");text(r.optString("name")).setTextSize(26);backAction=this::looks;Board board=new Board(this,r,false);page.addView(board,-1,dp(380));JSONArray list=r.optJSONArray("items");for(int i=0;i<list.length();i++)board.addItem(list.optJSONObject(i));text("СОСТАВ ОБРАЗА").setTypeface(mono);for(int i=0;i<list.length();i++)text(list.optJSONObject(i).optString("name"));btn("Изменить название",()->renameOutfit(r));btn("Удалить образ",()->confirm("Удалить образ?",()->job(()->{json("DELETE","/outfits/"+r.getString("id"),null,true);runOnUiThread(this::looks);})));btn("Назад",this::looks);}
 }
