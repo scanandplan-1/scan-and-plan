@@ -1,9 +1,10 @@
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import insert, select
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
@@ -14,6 +15,7 @@ from app.modules.users.models import ident
 from app.modules.users.service import fail
 
 from .models import items
+from .schemas import Edit
 from .service import card, owned, validate
 
 api = APIRouter()
@@ -74,3 +76,28 @@ async def image(id: str, u=Depends(uid), db=Depends(get_session)):
     return FileResponse(
         Path(settings.storage_path) / row.image_key, media_type="image/png"
     )
+
+
+@api.patch("/clothing-items/{id}")
+async def edit(id: str, c: Edit, u=Depends(uid), db=Depends(get_session)):
+    await owned(db, items, id, u)
+    validate(c.name, c.category)
+    await db.execute(
+        update(items)
+        .where(items.c.id == id)
+        .values(name=c.name.strip(), category=c.category)
+    )
+    await db.commit()
+    return card(await owned(db, items, id, u))
+
+
+@api.delete("/clothing-items/{id}", status_code=204)
+async def drop(id: str, u=Depends(uid), db=Depends(get_session)):
+    row = await owned(db, items, id, u)
+    try:
+        await db.execute(delete(items).where(items.c.id == id))
+        await db.commit()
+    except IntegrityError:
+        fail(409, "Сначала уберите вещь из образов")
+    (Path(settings.storage_path) / row.image_key).unlink(missing_ok=True)
+    return Response(status_code=204)
