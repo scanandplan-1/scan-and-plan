@@ -26,7 +26,7 @@ public class Main extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);sans=Typeface.create(Typeface.createFromAsset(getAssets(),"fonts/Manrope.ttf"),500,false);mono=Typeface.createFromAsset(getAssets(),"fonts/PlexMono.ttf");prefs=getSharedPreferences("account",0);
         server="https://ubuntu.tailb1c6fc.ts.net";refresh=prefs.getString("refresh","");
-        if(refresh.isEmpty())login();else profile();
+        if(refresh.isEmpty())login();else looks();
     }
     int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
     LinearLayout shell, header, footer;
@@ -34,9 +34,10 @@ public class Main extends Activity {
     Runnable backAction;
     @Override public void onBackPressed(){
         if(backAction!=null){backAction.run();return;}
-        if(refresh.isEmpty() || currentTitle.equals("Профиль")){super.onBackPressed();return;}
+        if(refresh.isEmpty() || currentTitle.equals("Мои образы")){super.onBackPressed();return;}
         if(currentTitle.equals("Настройки"))profile();
-        else profile();
+        else if(currentTitle.equals("Сохранённый образ"))looks();
+        else looks();
     }
     boolean dark;
     int ink, surface, paper;
@@ -191,9 +192,10 @@ public class Main extends Activity {
     void tokens(JSONObject j)throws Exception{access=j.getString("access_token");refresh=j.getString("refresh_token");prefs.edit().putString("refresh",refresh).apply();}
     void clear(){access="";refresh="";prefs.edit().remove("refresh").apply();}
     void login(){screen("Scan and Plan");text("Ваш виртуальный гардероб");EditText email=field("Email",""),pw=field("Пароль (от 12 символов)","");pw.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        for(boolean reg:new boolean[]{false,true})btn(reg?"Создать аккаунт":"Войти",()->{String e=email.getText().toString().trim(),p=pw.getText().toString();job(()->{JSONObject data=obj("email",e,"password",p);if(reg)json("POST","/auth/register",data,false);tokens(json("POST","/auth/login",data,false));runOnUiThread(this::profile);});});
+        for(boolean reg:new boolean[]{false,true})btn(reg?"Создать аккаунт":"Войти",()->{String e=email.getText().toString().trim(),p=pw.getText().toString();job(()->{JSONObject data=obj("email",e,"password",p);if(reg)json("POST","/auth/register",data,false);tokens(json("POST","/auth/login",data,false));runOnUiThread(this::looks);});});
     }
     void tabs(String current){
+        chip(footer,"Образы",current.equals("looks"),this::looks);
         chip(footer,"Профиль",current.equals("profile"),this::profile);
     }
     void profileLink(String label,Runnable open){
@@ -204,6 +206,7 @@ public class Main extends Activity {
     void profile(){
         screen("Профиль");tabs("profile");TextView mark=text("М");mark.setTextSize(70);text("Мой гардероб").setTextSize(26);text("SCAN & PLAN / ЛИЧНАЯ КОЛЛЕКЦИЯ").setTypeface(mono);
         profileLink("Настройки",this::settings);
+        profileLink("Мои образы",this::looks);
         btn("Выйти",()->job(()->{json("POST","/auth/logout",obj("refresh_token",refresh),false);clear();picks.clear();runOnUiThread(this::login);}));
     }
     void settings(){screen("Настройки");text("ОФОРМЛЕНИЕ").setTypeface(mono);btn("Светлая / CMF",()->theme(false));btn("Тёмная / Nothing",()->theme(true));}
@@ -249,4 +252,72 @@ public class Main extends Activity {
         }
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)recolor(g.getChildAt(i),old,colors);}
     }
+    void loadPicture(ImageView v,JSONObject r){int gen=generation;worker.execute(()->{if(gen!=generation)return;try{byte[] b=request("GET","/clothing-items/"+r.getString("id")+"/image",null,null,true,true);Bitmap bmp=BitmapFactory.decodeByteArray(b,0,b.length);runOnUiThread(()->{if(gen==generation)v.setImageBitmap(bmp);});}catch(Exception e){runOnUiThread(()->{if(gen==generation)status.setText("Не удалось загрузить фото");});}});}
+    void confirm(String title,Runnable yes){panel(title,false,title.contains("образ")?"Образ исчезнет из коллекции. Вещи останутся в гардеробе.":null,new String[]{"Удалить","Оставить"},i->{if(i==0)yes.run();});}
+    void looks(){looks(null);}
+    void looks(String savedName){
+        screen("Мои образы");
+        tabs("looks");
+        if(savedName!=null){text("Образ сохранён").setTypeface(mono);text(savedName).setTextSize(24);}
+        final int requestGeneration=generation;
+        job(()->{
+            JSONArray rows=json("GET","/outfits",null,true).getJSONArray("items");
+            runOnUiThread(()->{
+                if(requestGeneration!=generation)return;
+                if(rows.length()==0){text("Пока ни одного образа").setTextSize(24);text("Выберите вещи и сохраните первое сочетание.");}
+                if(rows.length()>0){
+                    LinearLayout cards=new LinearLayout(this);cards.setOrientation(1);page.addView(cards);
+                    for(int i=0;i<rows.length();i++)outfitCard(cards,rows.optJSONObject(i));
+                }
+            });
+        });
+    }
+    void outfitCard(LinearLayout cards,JSONObject outfit){
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(1);
+        card.setBackground(pill(surface,18));
+        card.setClipToOutline(true);
+        LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-1,-2);bounds.topMargin=dp(12);
+        cards.addView(card,bounds);
+        TextView label=new TextView(this);
+        label.setText(outfit.optString("name"));
+        label.setTextSize(20);
+        label.setTextColor(ink);
+        label.setPadding(dp(16),dp(16),dp(16),dp(8));
+        card.addView(label);
+        JSONArray items=outfit.optJSONArray("items");
+        TextView count=new TextView(this);
+        count.setTypeface(mono);count.setTextColor(ink);count.setPadding(dp(16),0,dp(16),dp(16));
+        count.setText((items==null?0:items.length())+" вещей");
+        card.addView(count);
+        card.setOnClickListener(v->showLook(outfit));
+    }
+    void renameOutfit(JSONObject outfit){
+        EditText input=new EditText(this);
+        input.setSingleLine(true);
+        input.setText(outfit.optString("name"));
+        input.selectAll();
+        AlertDialog dialog=new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Название образа").setView(input)
+            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dialog.setOnShowListener(ignored->{
+            android.view.View decor=dialog.getWindow().getDecorView();
+            decor.post(()->{decor.setTranslationY(-decor.getHeight());decor.animate().translationY(0).setDuration(240).setInterpolator(easeOut).start();});
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                String name=input.getText().toString().trim();
+                if(name.isEmpty()){input.setError("Введите название");return;}
+                dialog.dismiss();
+                job(()->{
+                    JSONArray items=outfit.getJSONArray("items"),ids=new JSONArray();
+                    for(int i=0;i<items.length();i++)ids.put(items.getJSONObject(i).getString("id"));
+                    JSONObject body=obj("name",name,"clothing_item_ids",ids);
+                    JSONObject updated=json("PATCH","/outfits/"+outfit.getString("id"),body,true);
+                    runOnUiThread(()->showLook(updated));
+                });
+            });
+        });
+        dialog.getWindow().setGravity(Gravity.TOP);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        input.requestFocus();dialog.show();
+    }
+    void showLook(JSONObject r){screen("Сохранённый образ");text(r.optString("name")).setTextSize(26);backAction=this::looks;text("СОСТАВ ОБРАЗА").setTypeface(mono);JSONArray list=r.optJSONArray("items");for(int i=0;i<list.length();i++)text(list.optJSONObject(i).optString("name"));btn("Изменить название",()->renameOutfit(r));btn("Удалить образ",()->confirm("Удалить образ?",()->job(()->{json("DELETE","/outfits/"+r.getString("id"),null,true);runOnUiThread(this::looks);})));btn("Назад",this::looks);}
 }
