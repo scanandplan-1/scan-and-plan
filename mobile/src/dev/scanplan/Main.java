@@ -311,7 +311,7 @@ public class Main extends Activity {
             if(!picks.remove(id))picks.add(id);
             itemDetail(item);
         });
-        btn("Вернуться в гардероб",this::wardrobe);
+        btn("Редактировать",()->itemForm(item));btn("Вернуться в гардероб",this::wardrobe);
     }
     void gallery(){
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -350,6 +350,17 @@ public class Main extends Activity {
             btn("Снять вещь",this::takePhoto);btn("Выбрать из галереи",this::gallery);
             return;
         }
+        screen("Редактировать вещь");backAction=()->itemDetail(item);
+        picture(item);EditText name=field("Название",item.optString("name"));
+        Button category=categoryField(Arrays.asList(cats).indexOf(item.optString("category")));
+        btn("Сохранить",()->{
+            String value=name.getText().toString().trim(),cat=cats[(Integer)category.getTag()];
+            job(()->{json("PATCH","/clothing-items/"+item.getString("id"),obj("name",value,"category",cat),true);runOnUiThread(this::wardrobe);});
+        });
+        btn("Удалить вещь",()->confirm("Удалить вещь?",()->job(()->{
+            String id=item.getString("id");json("DELETE","/clothing-items/"+id,null,true);
+            runOnUiThread(()->{picks.remove(id);wardrobe();});
+        })));
     }
     protected void onActivityResult(int req,int res,Intent data){
         super.onActivityResult(req,res,data);
